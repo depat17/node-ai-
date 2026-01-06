@@ -32,7 +32,7 @@ const Map = () => {
       map.getCanvas().style.cursor = '';
     });
 
-    // add tooltip when users mouse move over a point
+    // add tooltip when users mouse move over a Node
     map.on('mousemove', e => {
       const features = map.queryRenderedFeatures(e.point);
       if (features.length) {

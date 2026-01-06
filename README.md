@@ -17,7 +17,7 @@ We welcome and love contributions from the community. Please read our [CONTRIBUT
 
 ![Example Demos](https://i.ibb.co/gmTw3Hy/mapbox.png)
 
-**Caption:** (_Mapbox React Examples, left-to-right, top-to-bottom_): [Basic](https://github.com/mapbox/mapbox-react-examples/tree/master/basic) example, [Data Overlay](https://github.com/mapbox/mapbox-react-examples/tree/master/data-overlay) example, [React Tooltip](https://github.com/mapbox/mapbox-react-examples/tree/master/react-tooltip) example, [Markers Default](https://github.com/mapbox/mapbox-react-examples/tree/master/markers-default) example.
+**Caption:** (_Mapbox React Examples, left-to-right, top-to-bottom_): [Basic](https://github.com/mapbox/mapbox-react-examples/tree/master/basic) example, [Data Overlay](https://github.com/mapbox/mapbox-react-examples/tree/master/data-overlay) example, [React Tooltip](https://github.com/mapbox/mapbox-react-examples/tree/master/react-tooltip) example, [Nodes Default](https://github.com/mapbox/mapbox-react-examples/tree/master/markers-default) example.
 
 ## License
 
