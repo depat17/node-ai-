@@ -2,7 +2,13 @@ import React, { useRef, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import "./Map.css";
 import geoJson from "./chicago-parks.json";
-import { createNodeId, fetchNodes, upsertNode, upsertNodes } from "./nodesApi";
+import {
+  createNodeId,
+  fetchNodes,
+  subscribeToNodesChanges,
+  upsertNode,
+  upsertNodes,
+} from "./nodesApi";
 
 mapboxgl.accessToken =
   "pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4M29iazA2Z2gycXA4N2pmbDZmangifQ.-g_vE53SD2WrJ6tFX7QHmA";
@@ -19,8 +25,12 @@ const Map = () => {
       zoom: 10,
     });
 
+    const markersById = new Map();
+    const nodesById = new Map();
+    const lastCommitTimestampById = new Map();
     const markers = [];
     let isCancelled = false;
+    let channel = null;
 
     async function loadOrSeedNodes() {
       const existing = await fetchNodes();
@@ -42,37 +52,84 @@ const Map = () => {
       return await upsertNodes(seed);
     }
 
+    function upsertNodeOnMap(node) {
+      if (!node?.id) return;
+
+      nodesById.set(node.id, node);
+
+      const existingMarker = markersById.get(node.id);
+      if (existingMarker) {
+        existingMarker.setLngLat([node.lng, node.lat]);
+        return;
+      }
+
+      const marker = new mapboxgl.Marker({ draggable: true })
+        .setLngLat([node.lng, node.lat])
+        .addTo(map);
+
+      marker.on("dragend", async () => {
+        const { lng, lat } = marker.getLngLat();
+        const latest = nodesById.get(node.id) ?? node;
+        try {
+          await upsertNode({
+            ...latest,
+            lng,
+            lat,
+          });
+        } catch (e) {
+          // eslint-disable-next-line no-console
+          console.error("Failed to persist Node move", e);
+        }
+      });
+
+      markersById.set(node.id, marker);
+      markers.push(marker);
+    }
+
+    function removeNodeFromMap(nodeId) {
+      const marker = markersById.get(nodeId);
+      if (marker) {
+        marker.remove();
+        markersById.delete(nodeId);
+      }
+      nodesById.delete(nodeId);
+      lastCommitTimestampById.delete(nodeId);
+    }
+
     async function renderNodes() {
       const nodes = await loadOrSeedNodes();
       if (isCancelled) return;
 
-      nodes.forEach((node) => {
-        const marker = new mapboxgl.Marker({ draggable: true })
-          .setLngLat([node.lng, node.lat])
-          .addTo(map);
-
-        marker.on("dragend", async () => {
-          const { lng, lat } = marker.getLngLat();
-          try {
-            await upsertNode({
-              ...node,
-              lng,
-              lat,
-            });
-          } catch (e) {
-            // eslint-disable-next-line no-console
-            console.error("Failed to persist Node move", e);
-          }
-        });
-
-        markers.push(marker);
-      });
+      nodes.forEach(upsertNodeOnMap);
     }
 
     map.on("load", () => {
       renderNodes().catch((e) => {
         // eslint-disable-next-line no-console
         console.error("Failed to load Nodes from Supabase", e);
+      });
+
+      channel = subscribeToNodesChanges((payload) => {
+        if (isCancelled) return;
+
+        const eventType = payload.eventType;
+        const commitTimestamp = payload.commit_timestamp ?? "";
+
+        if (eventType === "DELETE") {
+          const oldId = payload.old?.id;
+          if (oldId) removeNodeFromMap(oldId);
+          return;
+        }
+
+        const node = payload.new;
+        if (!node?.id) return;
+
+        const lastTs = lastCommitTimestampById.get(node.id) ?? "";
+        // Ignore duplicate/out-of-order deliveries.
+        if (commitTimestamp && lastTs && commitTimestamp <= lastTs) return;
+        if (commitTimestamp) lastCommitTimestampById.set(node.id, commitTimestamp);
+
+        upsertNodeOnMap(node);
       });
     });
 
@@ -82,6 +139,10 @@ const Map = () => {
     // Clean up on unmount
     return () => {
       isCancelled = true;
+      if (channel) {
+        // eslint-disable-next-line no-void
+        void channel.unsubscribe();
+      }
       markers.forEach((m) => m.remove());
       map.remove();
     };

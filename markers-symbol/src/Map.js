@@ -2,7 +2,12 @@ import React, { useRef, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import "./Map.css";
 import geoJson from "./chicago-parks.json";
-import { createNodeId, fetchNodes, upsertNodes } from "./nodesApi";
+import {
+  createNodeId,
+  fetchNodes,
+  subscribeToNodesChanges,
+  upsertNodes,
+} from "./nodesApi";
 
 mapboxgl.accessToken =
   "pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4M29iazA2Z2gycXA4N2pmbDZmangifQ.-g_vE53SD2WrJ6tFX7QHmA";
@@ -18,6 +23,30 @@ const Map = () => {
       center: [-87.65, 41.84],
       zoom: 10,
     });
+
+    const nodesById = new Map();
+    const lastCommitTimestampById = new Map();
+    let isCancelled = false;
+    let channel = null;
+
+    function setSourceData() {
+      const source = map.getSource("nodes");
+      if (!source) return;
+
+      source.setData({
+        type: "FeatureCollection",
+        features: Array.from(nodesById.values()).map((node) => ({
+          type: "Feature",
+          properties: {
+            title: node.content ?? "",
+          },
+          geometry: {
+            type: "Point",
+            coordinates: [node.lng, node.lat],
+          },
+        })),
+      });
+    }
 
     map.on("load", function () {
       // Add an image to use as a custom Node
@@ -56,26 +85,25 @@ const Map = () => {
             console.error("Failed to load Nodes from Supabase", e);
           }
 
-          const nodesGeoJson = {
-            type: "FeatureCollection",
-            features: nodes.map((node) => ({
-              type: "Feature",
-              properties: {
-                title: node.content ?? "",
-              },
-              geometry: {
-                type: "Point",
-                coordinates: [node.lng, node.lat],
-              },
-            })),
-          };
+          nodes.forEach((n) => {
+            if (n?.id) nodesById.set(n.id, n);
+          });
 
           // Add a GeoJSON source with multiple Nodes
           map.addSource("nodes", {
             type: "geojson",
             data: {
               type: "FeatureCollection",
-              features: nodesGeoJson.features,
+              features: Array.from(nodesById.values()).map((node) => ({
+                type: "Feature",
+                properties: {
+                  title: node.content ?? "",
+                },
+                geometry: {
+                  type: "Point",
+                  coordinates: [node.lng, node.lat],
+                },
+              })),
             },
           });
           // Add a symbol layer
@@ -92,6 +120,33 @@ const Map = () => {
               "text-anchor": "top",
             },
           });
+
+          channel = subscribeToNodesChanges((payload) => {
+            if (isCancelled) return;
+
+            const eventType = payload.eventType;
+            const commitTimestamp = payload.commit_timestamp ?? "";
+
+            if (eventType === "DELETE") {
+              const oldId = payload.old?.id;
+              if (oldId) {
+                nodesById.delete(oldId);
+                lastCommitTimestampById.delete(oldId);
+                setSourceData();
+              }
+              return;
+            }
+
+            const node = payload.new;
+            if (!node?.id) return;
+
+            const lastTs = lastCommitTimestampById.get(node.id) ?? "";
+            if (commitTimestamp && lastTs && commitTimestamp <= lastTs) return;
+            if (commitTimestamp) lastCommitTimestampById.set(node.id, commitTimestamp);
+
+            nodesById.set(node.id, node);
+            setSourceData();
+          });
         }
       );
     });
@@ -100,7 +155,14 @@ const Map = () => {
     map.addControl(new mapboxgl.NavigationControl(), "top-right");
 
     // Clean up on unmount
-    return () => map.remove();
+    return () => {
+      isCancelled = true;
+      if (channel) {
+        // eslint-disable-next-line no-void
+        void channel.unsubscribe();
+      }
+      map.remove();
+    };
   }, []);
 
   return <div className="map-container" ref={mapContainerRef} />;
