@@ -18,7 +18,7 @@ const Map = () => {
       zoom: 10,
     });
 
-    // Create default markers
+    // Create default Nodes
     geoJson.features.map((feature) =>
       new mapboxgl.Marker().setLngLat(feature.geometry.coordinates).addTo(map)
     );

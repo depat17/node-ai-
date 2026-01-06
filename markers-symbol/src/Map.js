@@ -19,14 +19,14 @@ const Map = () => {
     });
 
     map.on("load", function () {
-      // Add an image to use as a custom marker
+      // Add an image to use as a custom Node
       map.loadImage(
         "https://docs.mapbox.com/mapbox-gl-js/assets/custom_marker.png",
         function (error, image) {
           if (error) throw error;
-          map.addImage("custom-marker", image);
-          // Add a GeoJSON source with multiple points
-          map.addSource("points", {
+          map.addImage("custom-node", image);
+          // Add a GeoJSON source with multiple Nodes
+          map.addSource("nodes", {
             type: "geojson",
             data: {
               type: "FeatureCollection",
@@ -35,11 +35,11 @@ const Map = () => {
           });
           // Add a symbol layer
           map.addLayer({
-            id: "points",
+            id: "nodes",
             type: "symbol",
-            source: "points",
+            source: "nodes",
             layout: {
-              "icon-image": "custom-marker",
+              "icon-image": "custom-node",
               // get the title name from the source's "title" property
               "text-field": ["get", "title"],
               "text-font": ["Open Sans Semibold", "Arial Unicode MS Bold"],

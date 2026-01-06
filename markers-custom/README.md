@@ -1,6 +1,6 @@
-## Custom Markers example
+## Custom Nodes example
 
-Initialize a map with custom map markers based on geoJson data which displays an alert detail when clicked.
+Initialize a map with custom map Nodes based on geoJson data which displays an alert detail when clicked.
 
 ![Demo gif](https://i.imgur.com/AXzzNic.gif)
 

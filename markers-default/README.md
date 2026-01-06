@@ -1,6 +1,6 @@
-## Default Markers example
+## Default Nodes example
 
-Initialize a map with a set of default markers based on geoJson data.
+Initialize a map with a set of default Nodes based on geoJson data.
 
 ![Demo gif](https://i.imgur.com/TrN19RV.gif)
 

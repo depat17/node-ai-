@@ -1,6 +1,6 @@
-## Markers Symbol example
+## Nodes Symbol example
 
-Initialize a map with symbol markers based on geoJson data.
+Initialize a map with symbol Nodes based on geoJson data.
 
 ![Demo gif](https://i.imgur.com/S0KcRen.gif)
 
