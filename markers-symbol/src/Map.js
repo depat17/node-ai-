@@ -2,6 +2,7 @@ import React, { useRef, useEffect } from "react";
 import mapboxgl from "mapbox-gl";
 import "./Map.css";
 import geoJson from "./chicago-parks.json";
+import { createNodeId, fetchNodes, upsertNodes } from "./nodesApi";
 
 mapboxgl.accessToken =
   "pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4M29iazA2Z2gycXA4N2pmbDZmangifQ.-g_vE53SD2WrJ6tFX7QHmA";
@@ -22,15 +23,59 @@ const Map = () => {
       // Add an image to use as a custom Node
       map.loadImage(
         "https://docs.mapbox.com/mapbox-gl-js/assets/custom_marker.png",
-        function (error, image) {
+        async function (error, image) {
           if (error) throw error;
           map.addImage("custom-node", image);
+
+          async function loadOrSeedNodes() {
+            const existing = await fetchNodes();
+            if (existing.length) return existing;
+
+            // Seed from bundled GeoJSON to keep initial UI unchanged.
+            const seed = geoJson.features.map((feature) => {
+              const [lng, lat] = feature.geometry.coordinates;
+              return {
+                id: createNodeId(),
+                lat,
+                lng,
+                alt: null,
+                // Symbol labels come from `title`, so store title in `content`.
+                content: feature.properties?.title ?? "",
+                created_at: new Date().toISOString(),
+              };
+            });
+
+            return await upsertNodes(seed);
+          }
+
+          let nodes = [];
+          try {
+            nodes = await loadOrSeedNodes();
+          } catch (e) {
+            // eslint-disable-next-line no-console
+            console.error("Failed to load Nodes from Supabase", e);
+          }
+
+          const nodesGeoJson = {
+            type: "FeatureCollection",
+            features: nodes.map((node) => ({
+              type: "Feature",
+              properties: {
+                title: node.content ?? "",
+              },
+              geometry: {
+                type: "Point",
+                coordinates: [node.lng, node.lat],
+              },
+            })),
+          };
+
           // Add a GeoJSON source with multiple Nodes
           map.addSource("nodes", {
             type: "geojson",
             data: {
               type: "FeatureCollection",
-              features: geoJson.features,
+              features: nodesGeoJson.features,
             },
           });
           // Add a symbol layer
