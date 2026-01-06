@@ -8,6 +8,8 @@ import {
   subscribeToNodesChanges,
   upsertNodes,
 } from "./nodesApi";
+import { fetchZones } from "./zonesApi";
+import { evaluateZonesAtLngLat } from "./zoneLogic";
 
 mapboxgl.accessToken =
   "pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4M29iazA2Z2gycXA4N2pmbDZmangifQ.-g_vE53SD2WrJ6tFX7QHmA";
@@ -26,8 +28,19 @@ const Map = () => {
 
     const nodesById = new Map();
     const lastCommitTimestampById = new Map();
+    let zones = [];
     let isCancelled = false;
     let channel = null;
+
+    async function ensureZonesLoaded() {
+      try {
+        zones = await fetchZones();
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.warn("Failed to load zones; defaulting to allow-all", e);
+        zones = [];
+      }
+    }
 
     function setSourceData() {
       const source = map.getSource("nodes");
@@ -74,11 +87,18 @@ const Map = () => {
               };
             });
 
-            return await upsertNodes(seed);
+            const filtered = seed.filter((node) => {
+              const { decision } = evaluateZonesAtLngLat(zones, node.lng, node.lat);
+              return decision !== "block";
+            });
+
+            if (!filtered.length) return [];
+            return await upsertNodes(filtered);
           }
 
           let nodes = [];
           try {
+            await ensureZonesLoaded();
             nodes = await loadOrSeedNodes();
           } catch (e) {
             // eslint-disable-next-line no-console

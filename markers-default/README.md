@@ -41,3 +41,27 @@ create table if not exists public.nodes (
   created_at timestamptz not null default now()
 );
 ```
+
+### Zones
+
+Create the `zones` table:
+
+```sql
+create table if not exists public.zones (
+  id text primary key,
+  type text not null check (type in ('free', 'rent', 'forbidden')),
+  shape jsonb not null
+);
+```
+
+`shape` supports:
+- **Polygon**: `{ "kind": "polygon", "coordinates": [[lng,lat], [lng,lat], ...] }`
+- **Circle**: `{ "kind": "circle", "center": [lng,lat], "radius_m": 500 }`
+
+Example rows:
+
+```sql
+insert into public.zones (id, type, shape) values
+('downtown-forbidden', 'forbidden', '{"kind":"polygon","coordinates":[[-87.65,41.88],[-87.62,41.88],[-87.62,41.86],[-87.65,41.86]]}'),
+('lake-rent', 'rent', '{"kind":"circle","center":[-87.60,41.90],"radius_m":1200}');
+```

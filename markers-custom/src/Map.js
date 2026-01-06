@@ -10,6 +10,8 @@ import {
   upsertNode,
   upsertNodes,
 } from './nodesApi';
+import { fetchZones } from './zonesApi';
+import { evaluateZonesAtLngLat } from './zoneLogic';
 
 mapboxgl.accessToken =
   'pk.eyJ1IjoibWFwYm94IiwiYSI6ImNpejY4M29iazA2Z2gycXA4N2pmbDZmangifQ.-g_vE53SD2WrJ6tFX7QHmA';
@@ -43,25 +45,51 @@ const Map = () => {
     const nodesById = new Map();
     const lastCommitTimestampById = new Map();
     const markers = [];
+    let zones = [];
     let isCancelled = false;
     let channel = null;
+
+    async function ensureZonesLoaded() {
+      try {
+        zones = await fetchZones();
+      } catch (e) {
+        // eslint-disable-next-line no-console
+        console.warn('Failed to load zones; defaulting to allow-all', e);
+        zones = [];
+      }
+    }
+
+    function applyZoneFlagToMarker(marker, lng, lat) {
+      const { decision, paidRequired } = evaluateZonesAtLngLat(zones, lng, lat);
+      const el = marker.getElement();
+      if (paidRequired) el.dataset.paidRequired = 'true';
+      else delete el.dataset.paidRequired;
+      return decision;
+    }
 
     async function loadOrSeedNodes() {
       const existing = await fetchNodes();
       if (existing.length) return existing;
 
       // Seed from bundled GeoJSON to keep initial UI unchanged.
-      const seed = geoJson.features.map((feature) => {
-        const [lng, lat] = feature.geometry.coordinates;
-        return {
-          id: createNodeId(),
-          lat,
-          lng,
-          alt: null,
-          content: feature.properties?.description ?? '',
-          created_at: new Date().toISOString(),
-        };
-      });
+      const seed = geoJson.features
+        .map((feature) => {
+          const [lng, lat] = feature.geometry.coordinates;
+          return {
+            id: createNodeId(),
+            lat,
+            lng,
+            alt: null,
+            content: feature.properties?.description ?? '',
+            created_at: new Date().toISOString(),
+          };
+        })
+        .filter((node) => {
+          const { decision } = evaluateZonesAtLngLat(zones, node.lng, node.lat);
+          return decision !== 'block';
+        });
+
+      if (!seed.length) return [];
 
       return await upsertNodes(seed);
     }
@@ -74,6 +102,7 @@ const Map = () => {
       const existingMarker = markersById.get(node.id);
       if (existingMarker) {
         existingMarker.setLngLat([node.lng, node.lat]);
+        applyZoneFlagToMarker(existingMarker, node.lng, node.lat);
         const root = rootsById.get(node.id);
         if (root) {
           root.render(
@@ -106,10 +135,21 @@ const Map = () => {
 
       marker.on('dragend', async () => {
         const { lng, lat } = marker.getLngLat();
-        const latest = nodesById.get(node.id) ?? node;
+        const prev = nodesById.get(node.id) ?? node;
+        const prevLng = prev.lng;
+        const prevLat = prev.lat;
+
+        const decision = applyZoneFlagToMarker(marker, lng, lat);
+        if (decision === 'block') {
+          marker.setLngLat([prevLng, prevLat]);
+          // eslint-disable-next-line no-console
+          console.warn('Blocked Node placement in forbidden zone');
+          return;
+        }
+
         try {
           await upsertNode({
-            ...latest,
+            ...prev,
             lng,
             lat,
           });
@@ -121,6 +161,7 @@ const Map = () => {
 
       markersById.set(node.id, marker);
       rootsById.set(node.id, root);
+      applyZoneFlagToMarker(marker, node.lng, node.lat);
       markers.push(marker);
     }
 
@@ -140,6 +181,7 @@ const Map = () => {
     }
 
     async function renderNodes() {
+      await ensureZonesLoaded();
       const nodes = await loadOrSeedNodes();
       if (isCancelled) return;
 
